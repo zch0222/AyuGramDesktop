@@ -279,6 +279,7 @@ clicking.
 | `test_open_handoff.h` | Inspect and assert the document-open branch without handing anything to the OS. |
 | `test_transfer.h` | Observe document save/failure transitions and assert duplicate or failed transfer behavior. |
 | `test_rpc_retry.h` | The permanent MTP resend seam: `Test::RecordRpcRetry` records one `rpc retry code=<code> type=<type> request=<constructor>` row for every code-500 or negative-code answer the transport auto-resends without calling the request's fail handler, read through the `Test::RpcRetryProbe()` accessor; with its own self-test for the recorded 500, the non-500 that reaches `.fail()` instead, and the answer for a request id this process never sent. |
+| `test_cli.h` | `Test::AppendCliUnitTests`: the AyuGram CLI's pure-function unit pack - the download-link and peer-target normalization tables, the option parser surface and `--type` map, the name template with its filename cleaning and dedup, and the `Cli::RateGovernor` pacing/AIMD/budget/watchdog state machine driven by injected clocks - all synchronous stages, needing no session, account, window or network. |
 | `test_scenario.cpp` | The only permanent overlay slot; the repository version remains a no-op. |
 
 `Test::Check`'s third argument is an observation, not a failure excuse. It is

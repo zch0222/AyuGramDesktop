@@ -19,6 +19,7 @@
 #include "main/main_session.h"
 #include "platform/platform_translate_provider.h"
 #include "rpl/combine.h"
+#include "settings.h"
 #include "window/window_controller.h"
 
 #include <fstream>
@@ -411,6 +412,15 @@ void AyuSettings::load() {
 		ghost._sendOnlinePackets = false;
 		ghost._sendUploadProgress = false;
 		ghost._sendOfflinePacketAfterOnline = true;
+	}
+
+	if (cCliMode()) {
+		auto &ghost = AyuSettings::ghost();
+		ghost._sendReadMessages = false;
+		ghost._sendReadStories = false;
+		ghost._sendOnlinePackets = false;
+		ghost._sendUploadProgress = false;
+		ghost._sendOfflinePacketAfterOnline = false;
 	}
 
 	settings.validate();

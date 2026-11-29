@@ -120,6 +120,38 @@ set(ayugram_files
         ayu/ayu_lang.h
         ayu/ayu_infra.cpp
         ayu/ayu_infra.h
+        ayu/cli/cli_console.cpp
+        ayu/cli/cli_console.h
+        ayu/cli/cli_downloader.cpp
+        ayu/cli/cli_downloader.h
+        ayu/cli/cli_errors.cpp
+        ayu/cli/cli_errors.h
+        ayu/cli/cli_events.cpp
+        ayu/cli/cli_events.h
+        ayu/cli/cli_job_runner.cpp
+        ayu/cli/cli_job_runner.h
+        ayu/cli/cli_job_store.cpp
+        ayu/cli/cli_job_store.h
+        ayu/cli/cli_link.cpp
+        ayu/cli/cli_link.h
+        ayu/cli/cli_main.cpp
+        ayu/cli/cli_main.h
+        ayu/cli/cli_main_batch.cpp
+        ayu/cli/cli_main_download.cpp
+        ayu/cli/cli_message_source.cpp
+        ayu/cli/cli_message_source.h
+        ayu/cli/cli_naming.cpp
+        ayu/cli/cli_naming.h
+        ayu/cli/cli_options.cpp
+        ayu/cli/cli_options.h
+        ayu/cli/cli_qr_login.cpp
+        ayu/cli/cli_qr_login.h
+        ayu/cli/cli_rate_governor.cpp
+        ayu/cli/cli_rate_governor.h
+        ayu/cli/cli_sync.cpp
+        ayu/cli/cli_sync.h
+        ayu/cli/cli_terminal_qr.cpp
+        ayu/cli/cli_terminal_qr.h
         ayu/utils/ayu_mapper.cpp
         ayu/utils/ayu_mapper.h
         ayu/utils/qt_key_modifiers_extended.h
@@ -2122,6 +2154,8 @@ PRIVATE
     test/test_box_button.h
     test/test_capture.cpp
     test/test_capture.h
+    test/test_cli.cpp
+    test/test_cli.h
     test/test_custom_emoji.cpp
     test/test_custom_emoji.h
     test/test_gated_stage.cpp
@@ -2796,6 +2830,25 @@ elseif (build_winstore)
     set_target_properties(StartupTask PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${output_folder}
     )
+endif()
+
+if (WIN32)
+    add_executable(AyuGramCli)
+    init_non_host_target(AyuGramCli)
+
+    add_dependencies(Telegram AyuGramCli)
+
+    nice_target_sources(AyuGramCli ${src_loc}
+    PRIVATE
+        _other/cli_launcher_win.cpp
+    )
+
+    set_target_properties(AyuGramCli PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${output_folder}
+    )
+    if (NOT MSVC)
+        target_link_options(AyuGramCli PRIVATE -municode)
+    endif()
 endif()
 
 if (LINUX AND DESKTOP_APP_USE_PACKAGED)

@@ -14,6 +14,7 @@
 #include "ayu/ui/ayu_logo.h"
 #include "features/translator/ayu_translator.h"
 #include "lang/lang_instance.h"
+#include "settings.h"
 #include "ui/chat/chat_style_radius.h"
 #include "utils/rc_manager.h"
 
@@ -71,9 +72,11 @@ void init() {
 	initLang();
 	initDatabase();
 	initUiSettings();
-	initIcon();
+	if (!cCliMode()) {
+		initIcon();
+		initRCManager();
+	}
 	initWorker();
-	initRCManager();
 	initTranslator();
 }
 

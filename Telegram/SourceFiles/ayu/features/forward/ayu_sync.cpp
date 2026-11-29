@@ -172,6 +172,93 @@ void ReleaseDocumentDownloadConsumer(
 		&& info.size() == expectedSize;
 }
 
+[[nodiscard]] DownloadOutcome OutcomeOf(DownloadWaitResult result) {
+	switch (result) {
+	case DownloadWaitResult::Completed: return DownloadOutcome::Completed;
+	case DownloadWaitResult::Cancelled: return DownloadOutcome::Cancelled;
+	case DownloadWaitResult::TimedOut: return DownloadOutcome::TimedOut;
+	}
+	return DownloadOutcome::Failed;
+}
+
+[[nodiscard]] DownloadWaitResult WaitForDocumentDownload(
+		TimedCountDownLatch &done,
+		not_null<DocumentData*> document,
+		const DownloadOptions &options) {
+	const auto poll = std::chrono::milliseconds(200);
+	auto lastOffset = int64(-1);
+	auto lastChange = std::chrono::steady_clock::now();
+	while (true) {
+		if (done.await(poll)) {
+			return DownloadWaitResult::Completed;
+		}
+		if (options.cancelled && options.cancelled()) {
+			return DownloadWaitResult::Cancelled;
+		}
+		auto offset = int64(0);
+		auto total = int64(0);
+		crl::on_main_sync([&] {
+			offset = document->loadOffset();
+			total = document->size;
+		});
+		if (options.progress) {
+			options.progress(offset, total);
+		}
+		const auto now = std::chrono::steady_clock::now();
+		if (offset != lastOffset) {
+			lastOffset = offset;
+			lastChange = now;
+		} else if (now - lastChange > options.stallTimeout) {
+			return DownloadWaitResult::TimedOut;
+		}
+	}
+}
+
+[[nodiscard]] DownloadWaitResult WaitForPhotoDownload(
+		TimedCountDownLatch &done,
+		not_null<PhotoData*> photo,
+		const DownloadOptions &options) {
+	const auto poll = std::chrono::milliseconds(200);
+	auto lastOffset = int64(-1);
+	auto lastChange = std::chrono::steady_clock::now();
+	while (true) {
+		if (done.await(poll)) {
+			return DownloadWaitResult::Completed;
+		}
+		if (options.cancelled && options.cancelled()) {
+			return DownloadWaitResult::Cancelled;
+		}
+		auto offset = int64(0);
+		auto total = int64(0);
+		crl::on_main_sync([&] {
+			offset = photo->loadOffset();
+			total = photo->imageByteSize(Data::PhotoSize::Large);
+		});
+		if (options.progress) {
+			options.progress(offset, total);
+		}
+		const auto now = std::chrono::steady_clock::now();
+		if (offset != lastOffset) {
+			lastOffset = offset;
+			lastChange = now;
+		} else if (now - lastChange > options.stallTimeout) {
+			return DownloadWaitResult::TimedOut;
+		}
+	}
+}
+
+void CancelPhotoLoad(not_null<PhotoData*> photo) {
+	crl::on_main_sync([=] {
+		photo->cancel();
+	});
+}
+
+void CancelDocumentLoad(not_null<DocumentData*> document) {
+	crl::on_main_sync([=] {
+		document->cancel();
+	});
+}
+
 [[nodiscard]] QString LoadedDocumentPath(not_null<DocumentData*> document) {
 	auto result = QString();
 	crl::on_main_sync([&] {
@@ -330,12 +417,17 @@ QString loadDocumentSync(
 		not_null<Main::Session*> session,
 		not_null<DocumentData*> data,
 		Data::FileOrigin origin,
-		const Fn<bool()> &cancelled) {
-	// const auto application = QCoreApplication::instance();
-	// Expects(QThread::currentThread() != application->thread());
-
+		const Fn<bool()> &cancelled,
+		const DownloadOptions *options,
+		DownloadResult *result) {
+	const auto report = [&](DownloadOutcome outcome, const QString &path) {
+		if (result) {
+			*result = { .outcome = outcome, .path = path };
+		}
+		return (outcome == DownloadOutcome::Completed) ? path : QString();
+	};
 	if (cancelled && cancelled()) {
-		return {};
+		return report(DownloadOutcome::Cancelled, {});
 	}
 	const auto expectedSize = data->size;
 	const auto registration = RegisterDocumentDownload(data);
@@ -343,15 +435,22 @@ QString loadDocumentSync(
 		ReleaseDocumentDownloadConsumer(data, registration.state);
 	});
 	if (!registration.owner) {
-		const auto waitResult = WaitForDownload(
+		const auto waitResult = options
+			? WaitForDocumentDownload(
+				registration.state->done,
+				data,
+				*options)
+			: WaitForDownload(
 				registration.state->done,
 				kDocumentDownloadTimeout,
 				cancelled);
 		if (waitResult != DownloadWaitResult::Completed) {
-			return {};
+			return report(OutcomeOf(waitResult), {});
 		}
-		const auto path = registration.state->readyPath;
-		return FileHasExactSize(path, expectedSize) ? path : QString();
+		const auto readyPath = registration.state->readyPath;
+		return FileHasExactSize(readyPath, expectedSize)
+			? report(DownloadOutcome::Completed, readyPath)
+			: report(DownloadOutcome::Failed, {});
 	}
 	auto registrationActive = true;
 	auto reserved = false;
@@ -365,35 +464,51 @@ QString loadDocumentSync(
 		registration.state->path.clear();
 		FinishDocumentDownload(data, registration.state);
 	});
-	auto path = LoadedDocumentPath(data);
+	const auto hasTarget = options && !options->targetPath.isEmpty();
+	auto path = hasTarget
+		? options->targetPath
+		: LoadedDocumentPath(data);
 	if (FileHasExactSize(path, expectedSize)) {
 		registration.state->path = path;
 		registration.state->readyPath = path;
 		registrationActive = false;
 		FinishDocumentDownload(data, registration.state);
-		return path;
+		return report(DownloadOutcome::Completed, path);
 	}
-	while (true) {
-		path = NextDocumentPath(session, data);
-		if (path.isEmpty()) {
-			return {};
-		}
+	if (hasTarget) {
 		if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
-			return {};
+			return report(DownloadOutcome::Failed, {});
 		}
 		auto reservation = QFile(path);
-		if (reservation.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-			reservation.close();
-			reserved = true;
-			break;
+		if (!reservation.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			return report(DownloadOutcome::Failed, {});
 		}
-		if (!QFile::exists(path)) {
-			return {};
+		reservation.close();
+		reserved = true;
+	} else {
+		while (true) {
+			path = NextDocumentPath(session, data);
+			if (path.isEmpty()) {
+				return report(DownloadOutcome::Failed, {});
+			}
+			if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
+				return report(DownloadOutcome::Failed, {});
+			}
+			auto reservation = QFile(path);
+			if (reservation.open(
+					QIODevice::WriteOnly | QIODevice::NewOnly)) {
+				reservation.close();
+				reserved = true;
+				break;
+			}
+			if (!QFile::exists(path)) {
+				return report(DownloadOutcome::Failed, {});
+			}
 		}
 	}
 	registration.state->path = path;
 	if (cancelled && cancelled()) {
-		return {};
+		return report(DownloadOutcome::Cancelled, {});
 	}
 
 	const auto state = registration.state;
@@ -415,15 +530,41 @@ QString loadDocumentSync(
 		}, state->lifetime);
 	});
 	registrationActive = false;
-	const auto waitResult = WaitForDownload(
+	const auto waitResult = options
+		? WaitForDocumentDownload(
+			registration.state->done,
+			data,
+			*options)
+		: WaitForDownload(
 			registration.state->done,
 			kDocumentDownloadTimeout,
 			cancelled);
 	if (waitResult != DownloadWaitResult::Completed) {
-		return {};
+		if (options) {
+			CancelDocumentLoad(data);
+		}
+		return report(OutcomeOf(waitResult), {});
 	}
 	path = registration.state->readyPath;
-	return FileHasExactSize(path, expectedSize) ? path : QString();
+	return FileHasExactSize(path, expectedSize)
+		? report(DownloadOutcome::Completed, path)
+		: report(DownloadOutcome::Failed, {});
+}
+
+DownloadResult loadDocument(
+		not_null<Main::Session*> session,
+		not_null<DocumentData*> document,
+		Data::FileOrigin origin,
+		const DownloadOptions &options) {
+	auto result = DownloadResult();
+	loadDocumentSync(
+		session,
+		document,
+		origin,
+		options.cancelled,
+		&options,
+		&result);
+	return result;
 }
 
 void forwardMessagesSync(not_null<Main::Session*> session,
@@ -450,10 +591,35 @@ void loadPhotoSync(
 		not_null<Main::Session*> session,
 		not_null<PhotoData*> photo,
 		Data::FileOrigin origin,
-		const Fn<bool()> &cancelled) {
-	const auto path = pathForSave(session);
-	if (path.isEmpty() || !QDir().mkpath(path)) {
-		return;
+		const Fn<bool()> &cancelled,
+		const DownloadOptions *options,
+		DownloadResult *result) {
+	const auto report = [&](DownloadOutcome outcome, const QString &path) {
+		if (result) {
+			*result = { .outcome = outcome, .path = path };
+		}
+	};
+	const auto expectedSize = photo->imageByteSize(Data::PhotoSize::Large);
+	const auto target = (options && !options->targetPath.isEmpty())
+		? options->targetPath
+		: filePath(session, photo);
+	if (target.isEmpty()) {
+		return report(DownloadOutcome::Failed, {});
+	}
+	const auto ready = [&] {
+		const auto info = QFileInfo(target);
+		if (!info.isFile()) {
+			return false;
+		} else if (expectedSize > 0) {
+			return info.size() == expectedSize;
+		}
+		return info.size() > 0;
+	};
+	if (ready()) {
+		return report(DownloadOutcome::Completed, target);
+	}
+	if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
+		return report(DownloadOutcome::Failed, {});
 	}
 
 	auto latch = std::make_shared<TimedCountDownLatch>(1);
@@ -470,7 +636,7 @@ void loadPhotoSync(
 
 		const auto saveToFiles = [=]
 		{
-			view->saveToFile(filePath(session, photo));
+			view->saveToFile(target);
 		};
 
 		if (view->loaded()) {
@@ -490,11 +656,41 @@ void loadPhotoSync(
 								  *lifetime);
 	});
 
-	(void)WaitForDownload(*latch, std::chrono::minutes(5), cancelled);
+	const auto waitResult = options
+		? WaitForPhotoDownload(*latch, photo, *options)
+		: WaitForDownload(
+			*latch,
+			std::chrono::minutes(5),
+			cancelled);
 	crl::on_main([lifetime = base::take(lifetime)]
 	{
 		lifetime->destroy();
 	});
+	if (waitResult != DownloadWaitResult::Completed) {
+		if (options) {
+			CancelPhotoLoad(photo);
+		}
+		return report(OutcomeOf(waitResult), {});
+	}
+	return ready()
+		? report(DownloadOutcome::Completed, target)
+		: report(DownloadOutcome::Failed, {});
+}
+
+DownloadResult loadPhoto(
+		not_null<Main::Session*> session,
+		not_null<PhotoData*> photo,
+		Data::FileOrigin origin,
+		const DownloadOptions &options) {
+	auto result = DownloadResult();
+	loadPhotoSync(
+		session,
+		photo,
+		origin,
+		options.cancelled,
+		&options,
+		&result);
+	return result;
 }
 
 void sendMessageSync(not_null<Main::Session*> session, Api::MessageToSend &&message) {

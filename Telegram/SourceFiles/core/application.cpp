@@ -111,6 +111,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_infra.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/cli/cli_main.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
 
@@ -325,7 +326,8 @@ void Application::run() {
 
 	refreshGlobalProxy(); // Depends on app settings being read.
 
-	if (const auto old = Local::oldSettingsVersion(); old < AppVersion) {
+	if (const auto old = Local::oldSettingsVersion();
+		old < AppVersion && !cCliMode()) {
 		autoRegisterUrlScheme();
 		Platform::NewVersionLaunched(old);
 	}
@@ -350,14 +352,16 @@ void Application::run() {
 	Ui::StartCachedCorners();
 	Ui::Emoji::Init();
 	Ui::PreloadTextSpoilerMask(_lifetime);
-	startShortcuts();
+	if (!cCliMode()) {
+		startShortcuts();
+	}
 	startEmojiImageLoader();
 	startSystemDarkModeViewer();
 	Media::Player::start(_audio.get());
 	Media::Encode::ClearStaleTempFiles();
 	Storage::ClearStaleArchiveFiles();
 
-	if (MediaControlsManager::Supported()) {
+	if (MediaControlsManager::Supported() && !cCliMode()) {
 		_mediaControlsManager = std::make_unique<MediaControlsManager>();
 	}
 
@@ -390,6 +394,12 @@ void Application::run() {
 	// Check now to avoid re-entrance later.
 	[[maybe_unused]] const auto &webviewAvailability
 		= Core::CachedWebviewAvailability();
+
+	if (cCliMode()) {
+		startDomain();
+		Cli::Start();
+		return;
+	}
 
 	_savedWindows = std::make_unique<Window::SavedWindows>(this);
 

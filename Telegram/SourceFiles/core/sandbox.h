@@ -105,6 +105,7 @@ private:
 		native_event_filter_result *result) override;
 	void processPostponedCalls(int level);
 	void singleInstanceChecked();
+	void singleInstanceCheckedCli();
 	void launchApplication();
 	void setupScreenScale();
 

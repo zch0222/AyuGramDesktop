@@ -22,7 +22,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QFileInfo>
 #include <QtCore/QLibraryInfo>
+
+// AyuGram includes
+#include "ayu/cli/cli_console.h"
+#include "ayu/cli/cli_main.h"
+
 
 extern "C" {
 #include <libavutil/log.h>
@@ -214,6 +220,23 @@ void ComputeInstallationTag() {
 			file.close();
 		}
 	}
+}
+
+[[nodiscard]] QString MakeCliDataPath(const QString &base) {
+	if (base.isEmpty()) {
+		return QString();
+	}
+	const auto path = QDir(base).filePath(u"cli-data"_q);
+	if (!QDir().mkpath(path)) {
+		return QString();
+	}
+	const auto info = QFileInfo(path);
+	return (info.isDir() && info.isWritable()) ? (path + '/') : QString();
+}
+
+[[nodiscard]] QString DefaultCliWorkingDir() {
+	const auto inExeDir = MakeCliDataPath(cExeDir());
+	return inExeDir.isEmpty() ? MakeCliDataPath(psAppDataPath()) : inExeDir;
 }
 
 bool MoveLegacyAlphaFolder(const QString &folder, const QString &file) {
@@ -605,6 +628,7 @@ void Launcher::processArguments() {
 		{ "-quit"           , KeyFormat::NoValues },
 		{ "-ghost"          , KeyFormat::NoValues },
 		{ "-workdir"        , KeyFormat::OneValue },
+		{ "-cli"            , KeyFormat::AllLeftValues },
 		{ "--"              , KeyFormat::AllLeftValues },
 		{ "-scale"          , KeyFormat::OneValue },
 	};
@@ -654,7 +678,16 @@ void Launcher::processArguments() {
 	gStartInTray = parseResult.contains("-startintray");
 	gQuit = parseResult.contains("-quit");
 	gGhost = parseResult.contains("-ghost");
+	gCliMode = parseResult.contains("-cli");
+	cRefCliArguments() = parseResult.value("-cli");
+	if (cCliMode()) {
+		Core::SetUpdaterDisabledAtStartup();
+		Cli::InitConsole();
+	}
 	_customWorkingDir = parseResult.value("-workdir", {}).join(QString());
+	if (cCliMode() && _customWorkingDir.isEmpty()) {
+		_customWorkingDir = DefaultCliWorkingDir();
+	}
 	if (!_customWorkingDir.isEmpty()) {
 		_customWorkingDir = QDir(_customWorkingDir).absolutePath() + '/';
 	}
@@ -679,7 +712,8 @@ int Launcher::executeApplication() {
 	Sandbox sandbox(arguments.count(), arguments.values());
 	Ui::MainQueueProcessor processor;
 	base::ConcurrentTimerEnvironment environment;
-	return sandbox.start();
+	const auto result = sandbox.start();
+	return Cli::Enabled() ? Cli::ExitCode() : result;
 }
 
 } // namespace Core

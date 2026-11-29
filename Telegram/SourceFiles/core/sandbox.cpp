@@ -35,6 +35,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/global_menu_mac.h"
 #endif // Q_OS_MAC
 
+// AyuGram includes
+#include "ayu/cli/cli_console.h"
+#include "ayu/cli/cli_main.h"
+
+
 #include <QtCore/QLockFile>
 #include <QtGui/QSessionManager>
 #include <QtGui/QScreen>
@@ -230,7 +235,8 @@ int Sandbox::start() {
 		return 0;
 	}
 	_started = true;
-	return exec();
+	const auto result = exec();
+	return Cli::Enabled() ? Cli::ExitCode() : result;
 }
 
 int Sandbox::stopRunningInstance() {
@@ -407,6 +413,13 @@ void Sandbox::socketConnected() {
 	LOG(("Socket connected, this is not the first application instance, sending show command..."));
 	_secondInstance = true;
 
+	if (Cli::Enabled()) {
+		Cli::PrintErrorLine(u"error: this data directory is already used by "
+			"another AyuGram process"_q);
+		Cli::SetExitCode(Cli::Exit::kInstanceBusy);
+		return Quit();
+	}
+
 	QString commands;
 	if (qEnvironmentVariableIsSet("XDG_ACTIVATION_TOKEN")) {
 		commands += u"XDG_ACTIVATION_TOKEN:"_q + qgetenv("XDG_ACTIVATION_TOKEN").toBase64() + ';';
@@ -506,6 +519,9 @@ void Sandbox::singleInstanceChecked() {
 	}
 
 	refreshGlobalProxy();
+	if (Cli::Enabled()) {
+		return singleInstanceCheckedCli();
+	}
 	if (!Logs::started() || !Logs::instanceChecked()) {
 		new NotStartedWindow();
 		return;
@@ -537,6 +553,37 @@ void Sandbox::singleInstanceChecked() {
 			_sandboxProxy = std::move(proxy);
 			refreshGlobalProxy();
 		}, window->lifetime());
+	});
+}
+
+void Sandbox::singleInstanceCheckedCli() {
+	if (!Logs::started() || !Logs::instanceChecked()) {
+		Cli::PrintErrorLine(u"error: could not start logging in the data "
+			"directory"_q);
+		Cli::SetExitCode(Cli::Exit::kInternalError);
+		return Quit();
+	}
+	const auto result = CrashReports::Start();
+	v::match(result, [&](CrashReports::Status status) {
+		if (status == CrashReports::CantOpen) {
+			Cli::PrintErrorLine(u"error: could not open the crash report "
+				"storage"_q);
+			Cli::SetExitCode(Cli::Exit::kInternalError);
+			return Quit();
+		}
+		launchApplication();
+	}, [&](const QByteArray &crashdump) {
+		if (!crashdump.isEmpty()) {
+			Cli::PrintErrorLine(u"warning: the previous run crashed, its "
+				"report is kept in the data directory"_q);
+		}
+		if (CrashReports::Restart() == CrashReports::CantOpen) {
+			Cli::PrintErrorLine(u"error: could not open the crash report "
+				"storage"_q);
+			Cli::SetExitCode(Cli::Exit::kInternalError);
+			return Quit();
+		}
+		launchApplication();
 	});
 }
 

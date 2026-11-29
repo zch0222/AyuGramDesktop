@@ -18,6 +18,8 @@
 #include "storage/storage_account.h"
 #include "ui/chat/attach/attach_prepare.h"
 
+#include <chrono>
+
 namespace Iv {
 struct RichPage;
 } // namespace Iv
@@ -25,6 +27,28 @@ struct RichPage;
 namespace AyuSync {
 
 using DocumentPaths = base::flat_map<not_null<DocumentData*>, QString>;
+
+enum class DownloadOutcome {
+	Completed,
+	Cancelled,
+	TimedOut,
+	Failed,
+};
+
+struct DownloadResult {
+	DownloadOutcome outcome = DownloadOutcome::Failed;
+	QString path;
+};
+
+// A null |result| keeps the historical blocking behavior; a non-null one is
+// the CLI contract: the wait uses the stall watchpoint, a cancel or a stall
+// cancels the underlying load, and the outcome explains the empty path.
+struct DownloadOptions {
+	QString targetPath;
+	Fn<void(int64 offset, int64 size)> progress;
+	Fn<bool()> cancelled;
+	std::chrono::milliseconds stallTimeout = std::chrono::seconds(120);
+};
 
 struct UploadedFile
 {
@@ -56,12 +80,26 @@ void loadPhotoSync(
 	not_null<Main::Session*> session,
 	not_null<PhotoData*> photo,
 	Data::FileOrigin origin,
-	const Fn<bool()> &cancelled);
+	const Fn<bool()> &cancelled,
+	const DownloadOptions *options = nullptr,
+	DownloadResult *result = nullptr);
 [[nodiscard]] QString loadDocumentSync(
 	not_null<Main::Session*> session,
 	not_null<DocumentData*> document,
 	Data::FileOrigin origin,
-	const Fn<bool()> &cancelled);
+	const Fn<bool()> &cancelled,
+	const DownloadOptions *options = nullptr,
+	DownloadResult *result = nullptr);
+[[nodiscard]] DownloadResult loadPhoto(
+	not_null<Main::Session*> session,
+	not_null<PhotoData*> photo,
+	Data::FileOrigin origin,
+	const DownloadOptions &options);
+[[nodiscard]] DownloadResult loadDocument(
+	not_null<Main::Session*> session,
+	not_null<DocumentData*> document,
+	Data::FileOrigin origin,
+	const DownloadOptions &options);
 void forwardMessagesSync(not_null<Main::Session*> session,
 						 const std::vector<not_null<HistoryItem*>> &items,
 						 const ApiWrap::SendAction &action,

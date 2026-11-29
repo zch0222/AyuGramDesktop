@@ -84,6 +84,8 @@ DeclareSetting(bool, TestAgent);
 DeclareReadSetting(bool, ManyInstance);
 DeclareSetting(bool, Quit);
 DeclareSetting(bool, Ghost);
+DeclareSetting(bool, CliMode);
+DeclareRefSetting(QStringList, CliArguments);
 
 DeclareSetting(QByteArray, LocalSalt);
 DeclareSetting(int, ScreenScale);
