@@ -19,6 +19,7 @@ struct RoundButton;
 
 namespace Main {
 class Account;
+class Session;
 } // namespace Main;
 
 namespace Ui {
@@ -35,6 +36,8 @@ namespace details {
 struct Data;
 enum class StackAction;
 enum class Animate;
+
+void PrepareSupportMode(not_null<Main::Session*> session);
 
 class Step : public Ui::RpWidget {
 public:

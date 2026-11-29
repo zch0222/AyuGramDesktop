@@ -45,6 +45,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QScreen>
 #include <QtGui/qpa/qplatformscreen.h>
 
+#include <cstdlib>
+
 namespace Core {
 namespace {
 
@@ -235,8 +237,15 @@ int Sandbox::start() {
 		return 0;
 	}
 	_started = true;
+	if (Cli::Enabled()) {
+		setQuitOnLastWindowClosed(false);
+	}
 	const auto result = exec();
-	return Cli::Enabled() ? Cli::ExitCode() : result;
+	if (Cli::Enabled()) {
+		// Headless teardown can race or hang inside the unused GUI stack.
+		std::_Exit(Cli::ExitCode());
+	}
+	return result;
 }
 
 int Sandbox::stopRunningInstance() {

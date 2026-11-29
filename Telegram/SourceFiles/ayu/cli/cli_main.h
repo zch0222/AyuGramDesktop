@@ -54,7 +54,7 @@ private:
 	void finish(int code);
 	void showHelp();
 	void showStatus();
-	void showUnsupported(const QString &command);
+	[[nodiscard]] bool applyGlobalOptions();
 	void startLogin();
 	void startLogout();
 	void startDownloadLink();
@@ -86,6 +86,7 @@ private:
 	rpl::lifetime _lifetime;
 	bool _finished = false;
 	bool _jobRunning = false;
+	int _stopRequests = 0;
 
 };
 
@@ -99,6 +100,7 @@ private:
 	int64 &topicRootId,
 	DownloadOptions &download);
 
+void ApplyEarlyOptions();
 void Start();
 void RequestStop();
 

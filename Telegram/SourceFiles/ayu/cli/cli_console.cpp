@@ -158,9 +158,17 @@ void WatchConsoleSignals() {
 		QSocketNotifier::Read);
 	QObject::connect(notifier.get(), &QSocketNotifier::activated, [=] {
 		auto buffer = std::array<char, 64>();
-		while (::read(gSignalPipe[0], buffer.data(), buffer.size()) > 0) {
+		auto signals = 0;
+		auto received = ssize_t();
+		while ((received = ::read(
+				gSignalPipe[0],
+				buffer.data(),
+				buffer.size())) > 0) {
+			signals += int(received);
 		}
-		FireStop();
+		for (auto i = 0; i != signals; ++i) {
+			FireStop();
+		}
 	});
 #endif // Q_OS_WIN
 }

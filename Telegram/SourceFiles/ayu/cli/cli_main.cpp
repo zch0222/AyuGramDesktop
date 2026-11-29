@@ -13,6 +13,7 @@
 #include "ayu/cli/cli_qr_login.h"
 #include "ayu/cli/cli_sync.h"
 #include "ayu/cli/cli_terminal_qr.h"
+#include "boxes/connection_box.h"
 #include "core/application.h"
 #include "core/version.h"
 #include "data/data_user.h"
@@ -34,6 +35,7 @@
 #include <crl/crl_async.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <memory>
 #include <set>
 
@@ -109,6 +111,9 @@ void Controller::start() {
 	}
 	_options = parsed.options;
 	SetJsonEventsEnabled(_options.json);
+	if (!applyGlobalOptions()) {
+		return;
+	}
 	switch (_options.command) {
 	case Command::Help:
 		return showHelp();
@@ -140,9 +145,16 @@ void Controller::requestStop() {
 	if (_finished) {
 		return;
 	}
+	++_stopRequests;
 	if (_jobRunning) {
-		PrintErrorLine(u"interrupting, waiting for the current file..."_q);
-		return;
+		if (_stopRequests == 1) {
+			PrintErrorLine(
+				u"interrupting, waiting for the current file..."_q);
+			return;
+		}
+		PrintErrorLine(u"forcing immediate exit"_q);
+		FlushConsole();
+		std::_Exit(Exit::kInterrupted);
 	}
 	PrintErrorLine(u"interrupted"_q);
 	finish(Exit::kInterrupted);
@@ -163,10 +175,33 @@ void Controller::showHelp() {
 	finish(Exit::kOk);
 }
 
-void Controller::showUnsupported(const QString &command) {
-	PrintErrorLine(u"error: '%1' is not implemented yet in this build"_q.arg(
-		command));
-	finish(Exit::kInternalError);
+bool Controller::applyGlobalOptions() {
+	const auto unsupported = [&](const QString &name) {
+		PrintErrorLine(
+			u"error: '%1' is not implemented yet in this build"_q.arg(name));
+		finish(Exit::kArgumentError);
+		return false;
+	};
+	if (_options.attach) {
+		return unsupported(u"--attach"_q);
+	} else if (_options.testDc) {
+		return unsupported(u"--test-dc"_q);
+	} else if (_options.download.engine == Engine::Takeout) {
+		return unsupported(u"--engine takeout"_q);
+	}
+	if (_options.proxy.isEmpty()) {
+		return true;
+	}
+	const auto proxy = ProxiesBoxController::ProxyFromLink(_options.proxy);
+	if (!proxy.valid()) {
+		PrintErrorLine(u"error: could not parse --proxy link"_q);
+		finish(Exit::kArgumentError);
+		return false;
+	}
+	Core::App().setCurrentProxy(
+		proxy,
+		MTP::ProxyData::Settings::Enabled);
+	return true;
 }
 
 bool Controller::ensureUnlocked() {
@@ -359,6 +394,20 @@ void Controller::showStatus() {
 			.arg(FormatSize(budgetBytes)));
 	}
 	finish(loggedIn ? Exit::kOk : Exit::kAuthError);
+}
+
+void ApplyEarlyOptions() {
+	const auto parsed = ParseOptions(cRefCliArguments());
+	if (!parsed.ok() || parsed.options.proxy.isEmpty()) {
+		return;
+	}
+	const auto proxy = ProxiesBoxController::ProxyFromLink(
+		parsed.options.proxy);
+	if (proxy.valid()) {
+		Core::App().setCurrentProxy(
+			proxy,
+			MTP::ProxyData::Settings::Enabled);
+	}
 }
 
 void Start() {

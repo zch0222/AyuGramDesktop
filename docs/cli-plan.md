@@ -1,6 +1,17 @@
 # AyuGram Desktop CLI：设计方案
 
-> 状态：设计稿，尚未实现。文中代码位置以 `dev` 分支提交 `0f2a31bb42` 为准，行号仅供定位。
+> 状态：P0–P3 的主体已经实现，Linux Debug 构建可编译、可 headless 启动；基础命令、参数拒绝、JobStore 和纯函数测试已通过。真实账号登录、下载、Ctrl+C 续跑和频道批量下载仍未完成验收。文中代码位置最初以 `dev` 分支提交 `0f2a31bb42` 为准，行号仅供定位。
+
+## 当前实现偏差（验收中）
+
+- `--proxy` 已实现，支持 `tg://socks` / `tg://proxy` 链接；非法链接以退出码 2 拒绝。
+- `--attach`、`--test-dc` 和 `--engine takeout` 目前不会静默忽略，而是以退出码 2 明确报“not implemented yet”。
+- Ctrl+C 已实现两段语义：任务运行中第一次等待当前文件结束，第二次立即以 130 退出。
+- Linux CLI 模式会自动使用 Qt offscreen 平台；当前构建已显式链接 `QOffscreenIntegrationPlugin`，CLI 启动时不再探测 WebView/OpenGL，基础命令 stderr 为空。
+- CLI 事件循环结束后会直接以记录的 CLI 退出码结束进程，避开无窗口/offscreen 场景下底层 GUI 栈的静态清理竞态；应用级 `closeApplication()` 仍会先执行。
+- Linux Debug smoke test 已通过：`help` 退出码 0，未登录 `status` 退出码 3，`jobs list` 退出码 0，`--attach` / `--test-dc` / `--engine takeout` / 非法 `--proxy` 退出码 2，合法 `--proxy` 可被接受；连续 8 次无 `DISPLAY`/`WAYLAND_DISPLAY` 的 `status` 均为 3 且 stderr 为空。
+- `-testagent` 纯函数与 JobStore 测试包已通过（10 个 stage，`SCENARIO_RESULT: PASS (failures: 0)`）；JobStore 覆盖 schema 初始化、job/item CRUD、预算和 forget。
+- 已知阻塞：无账号的 `login --timeout 10` 已能活到超时计时点，但随后在网络栈关闭阶段仍发生 SIGSEGV；真实扫码登录和下载验收必须先解决该关闭期崩溃。
 
 本文给出为 AyuGram Desktop 增加命令行（CLI）能力的完整方案，覆盖：
 
@@ -547,7 +558,7 @@ controller->state() | rpl::on_next(/* ProcessingState / ApiErrorState / Finished
 | P1 登录 | 二维码登录、两步验证、本地密码、`logout`、终端/PNG 二维码 | 有、无两步验证各能登录成功；令牌过期能刷新；DC 迁移正常 |
 | P2 单链接下载 | `loadDocumentSync` 改造、LinkResolver、`download link`、RateGovernor 基础版、JobStore | §6.1 中所有链接形式；相册；未加入的私有频道给出明确错误 |
 | P3 批量 | MessageSource、`download channel/range`、过滤、续跑、预算、NDJSON | 中断后续跑不重复下载；遇到限流时 AIMD 生效 |
-| P4 可选 | takeout 引擎、`--attach`、Linux offscreen、字节级续传 | 按需 |
+| P4 可选 | takeout 引擎、`--attach`、字节级续传 | 按需 |
 
 ## 17. 测试与验证
 

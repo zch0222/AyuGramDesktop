@@ -45,7 +45,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Intro {
 namespace details {
-namespace {
 
 void PrepareSupportMode(not_null<Main::Session*> session) {
 	using ::Data::AutoDownload::Full;
@@ -59,8 +58,6 @@ void PrepareSupportMode(not_null<Main::Session*> session) {
 	session->settings().autoDownload() = Full::FullDisabled();
 	session->saveSettings();
 }
-
-} // namespace
 
 Step::CoverAnimation::~CoverAnimation() = default;
 

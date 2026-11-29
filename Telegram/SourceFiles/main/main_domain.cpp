@@ -26,6 +26,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "data/data_peer_values.h" // Data::AmPremiumValue.
 
+// AyuGram includes
+#include "intro/intro_step.h"
+#include "settings.h"
+
+
 namespace Main {
 
 Domain::Domain(const QString &dataName)
@@ -83,7 +88,9 @@ void Domain::finish() {
 }
 
 void Domain::suggestExportIfNeeded() {
-	Expects(started());
+	if (!started()) {
+		return;
+	}
 
 	for (const auto &[index, account] : _accounts) {
 		if (const auto session = account->maybeSession()) {
@@ -344,6 +351,9 @@ void Domain::watchSession(not_null<Account*> account) {
 	) | rpl::filter([=](Session *session) {
 		return session != nullptr;
 	}) | rpl::on_next([=](Session *session) {
+		if (cCliMode()) {
+			Intro::details::PrepareSupportMode(session);
+		}
 		session->data().unreadBadgeChanges(
 		) | rpl::on_next([=] {
 			scheduleUpdateUnreadBadge();

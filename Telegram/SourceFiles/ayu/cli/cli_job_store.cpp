@@ -56,6 +56,14 @@ struct BudgetRow {
 auto makeCliStorage() {
 	return make_storage(
 		"./tdata/ayucli.db",
+		make_unique_index(
+			"idx_items_peer_msg_media",
+			column<ItemRow>(&ItemRow::peerId),
+			column<ItemRow>(&ItemRow::msgId),
+			column<ItemRow>(&ItemRow::mediaId)),
+		make_index(
+			"idx_items_job_id",
+			column<ItemRow>(&ItemRow::jobId)),
 		make_table<JobRow>(
 			"jobs",
 			make_column("id", &JobRow::id, primary_key().autoincrement()),
@@ -82,14 +90,6 @@ auto makeCliStorage() {
 			make_column("attempts", &ItemRow::attempts),
 			make_column("last_error", &ItemRow::lastError)
 		),
-		make_unique_index(
-			"idx_items_peer_msg_media",
-			column<ItemRow>(&ItemRow::peerId),
-			column<ItemRow>(&ItemRow::msgId),
-			column<ItemRow>(&ItemRow::mediaId)),
-		make_index(
-			"idx_items_job_id",
-			column<ItemRow>(&ItemRow::jobId)),
 		make_table<BudgetRow>(
 			"budget",
 			make_column("id", &BudgetRow::id, primary_key().autoincrement()),
@@ -175,8 +175,7 @@ int64 JobStore::createJob(
 		row.createdAt = now;
 		row.updatedAt = now;
 		auto &storage = StorageInstance();
-		storage.insert(row);
-		return storage.last_insert_rowid();
+		return storage.insert(row);
 	} catch (const std::exception &ex) {
 		LOG(("CLI: could not create a job: %1").arg(ex.what()));
 		return 0;

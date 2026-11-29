@@ -259,6 +259,7 @@ template <typename Request>
 struct PeerResolution {
 	PeerData *peer = nullptr;
 	RpcFailure failure;
+	bool failed = false;
 };
 
 [[nodiscard]] PeerResolution ResolvePeer(

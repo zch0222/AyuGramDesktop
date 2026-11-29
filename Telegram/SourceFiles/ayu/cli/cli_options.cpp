@@ -426,16 +426,16 @@ ParsedOptions ParseOptions(const QStringList &args) {
 					: cursor.take();
 				if (value.isEmpty()) {
 					cursor.error = name + u" requires a value"_q;
-					return result;
+					break;
 				}
 				ApplyGlobal(result, name, value);
 				if (!result.error.isEmpty()) {
 					cursor.error = result.error;
-					return result;
+					break;
 				}
 			} else {
 				cursor.error = u"unknown option '%1'"_q.arg(name);
-				return result;
+				break;
 			}
 		}
 	} else if (word == u"download"_q) {

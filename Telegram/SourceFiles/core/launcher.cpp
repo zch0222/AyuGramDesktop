@@ -85,6 +85,13 @@ FilteredCommandLineArguments::FilteredCommandLineArguments(
 		pushArgument(argv[i]);
 	}
 
+#if !defined Q_OS_WIN && !defined Q_OS_MAC
+	if (cCliMode() && !qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
+		pushArgument("-platform");
+		pushArgument("offscreen");
+	}
+#endif // !Q_OS_WIN && !Q_OS_MAC
+
 #if defined Q_OS_WIN || defined Q_OS_MAC
 	if (OptionFreeType.value() || OptionHighDpiDownscale.value()) {
 		pushArgument("-platform");

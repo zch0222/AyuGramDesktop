@@ -70,7 +70,7 @@ void NegativeUsernameCacheInsert(const QString &username) {
 		MTP_flags(Flag()),
 		MTP_string(username),
 		MTP_string(QString()));
-	RequestSync(
+	result.failed = !RequestSync(
 		session,
 		request,
 		RequestClass::Resolve,
@@ -86,9 +86,12 @@ void NegativeUsernameCacheInsert(const QString &username) {
 			});
 		},
 		result.failure);
-	if (result.failure.type == u"USERNAME_NOT_OCCUPIED"_q
-		|| result.failure.type == u"USERNAME_INVALID"_q) {
-		NegativeUsernameCacheInsert(username);
+	if (result.failed) {
+		if (result.failure.type == u"USERNAME_NOT_OCCUPIED"_q
+			|| result.failure.type == u"USERNAME_INVALID"_q) {
+			NegativeUsernameCacheInsert(username);
+		}
+		return result;
 	}
 	return result;
 }
@@ -119,7 +122,7 @@ void NegativeUsernameCacheInsert(const QString &username) {
 		MTP_vector<MTPInputChannel>(
 			1,
 			MTP_inputChannel(MTP_long(channelId), MTP_long(0))));
-	RequestSync(
+	result.failed = !RequestSync(
 		session,
 		request,
 		RequestClass::Resolve,
@@ -139,6 +142,9 @@ void NegativeUsernameCacheInsert(const QString &username) {
 			});
 		},
 		result.failure);
+	if (result.failed) {
+		return result;
+	}
 	return result;
 }
 

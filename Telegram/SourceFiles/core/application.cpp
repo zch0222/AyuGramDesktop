@@ -391,15 +391,16 @@ void Application::run() {
 	// Create mime database, so it won't be slow later.
 	QMimeDatabase().mimeTypeForName(u"text/plain"_q);
 
-	// Check now to avoid re-entrance later.
-	[[maybe_unused]] const auto &webviewAvailability
-		= Core::CachedWebviewAvailability();
-
 	if (cCliMode()) {
+		Cli::ApplyEarlyOptions();
 		startDomain();
 		Cli::Start();
 		return;
 	}
+
+	// Check now to avoid re-entrance later.
+	[[maybe_unused]] const auto &webviewAvailability
+		= Core::CachedWebviewAvailability();
 
 	_savedWindows = std::make_unique<Window::SavedWindows>(this);
 

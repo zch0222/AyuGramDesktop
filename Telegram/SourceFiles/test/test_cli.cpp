@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #ifdef _DEBUG
 
 #include "ayu/cli/cli_errors.h"
+#include "ayu/cli/cli_job_store.h"
 #include "ayu/cli/cli_link.h"
 #include "ayu/cli/cli_main.h"
 #include "ayu/cli/cli_message_source.h"
@@ -983,6 +984,112 @@ void AppendSourceMapRows(std::vector<Row> &rows) {
 	});
 }
 
+void AppendJobStoreRows(std::vector<Row> &rows) {
+	auto store = Cli::JobStore();
+	rows.push_back({
+		u"job store opens and synchronizes its schema"_q,
+		store.ok(),
+		store.ok() ? u"open"_q : u"failed"_q,
+	});
+	if (!store.ok()) {
+		return;
+	}
+	const auto jobId = store.createJob(
+		Cli::JobKind::Channel,
+		42,
+		u"test-params"_q,
+		crl::time(1000));
+	rows.push_back({
+		u"job store creates a job"_q,
+		jobId > 0,
+		u"id=%1"_q.arg(jobId),
+	});
+	if (!jobId) {
+		return;
+	}
+	store.setJobCursor(jobId, 321, crl::time(2000));
+	store.setJobState(
+		jobId,
+		Cli::JobState::Cooldown,
+		crl::time(5000),
+		crl::time(3000));
+	const auto job = store.job(jobId);
+	rows.push_back({
+		u"job store round-trips job fields"_q,
+		job
+			&& job->kind == Cli::JobKind::Channel
+			&& job->peerId == 42
+			&& job->params == u"test-params"_q
+			&& job->cursorOffsetId == 321
+			&& job->state == Cli::JobState::Cooldown
+			&& job->resumeNotBefore == 5000
+			&& job->updatedAt == 3000,
+		job
+			? u"cursor=%1 state=%2 updated=%3"_q
+				.arg(job->cursorOffsetId)
+				.arg(int(job->state))
+				.arg(job->updatedAt)
+			: u"missing"_q,
+	});
+
+	const auto peerId = uint64(9000000000000000ULL);
+	const auto msgId = 100000 + jobId;
+	const auto mediaId = 200000 + jobId;
+	auto item = Cli::ItemRecord();
+	item.jobId = jobId;
+	item.peerId = peerId;
+	item.msgId = msgId;
+	item.mediaKind = u"document"_q;
+	item.mediaId = mediaId;
+	item.size = 4096;
+	store.addItem(item);
+	const auto added = store.item(peerId, msgId, mediaId);
+	rows.push_back({
+		u"job store adds and reads an item"_q,
+		added
+			&& added->jobId == jobId
+			&& added->state == Cli::ItemState::Pending
+			&& added->size == 4096,
+		added
+			? u"state=%1 size=%2"_q.arg(int(added->state)).arg(added->size)
+			: u"missing"_q,
+	});
+	store.setItemState(
+		jobId,
+		peerId,
+		msgId,
+		mediaId,
+		Cli::ItemState::Done,
+		u"done.bin"_q);
+	const auto done = store.item(peerId, msgId, mediaId);
+	rows.push_back({
+		u"job store updates item state and path"_q,
+		done
+			&& done->state == Cli::ItemState::Done
+			&& done->path == u"done.bin"_q,
+		done
+			? u"state=%1 path=%2"_q.arg(int(done->state)).arg(done->path)
+			: u"missing"_q,
+	});
+
+	const auto accountId = uint64(9100000000000000ULL + jobId);
+	const auto now = crl::time(10LL * 86400000LL);
+	store.recordBudget(accountId, 2, 2048, now);
+	const auto budget = store.budgetWithin24h(accountId, now + 1000);
+	rows.push_back({
+		u"job store records and reads the 24h budget"_q,
+		budget.first == 2 && budget.second == 2048,
+		u"files=%1 bytes=%2"_q.arg(budget.first).arg(budget.second),
+	});
+
+	store.forgetJob(jobId);
+	rows.push_back({
+		u"job store forgets jobs and items"_q,
+		!store.job(jobId) && store.items(jobId).empty(),
+		u""_q,
+	});
+}
+
 void AppendBatchParamRows(std::vector<Row> &rows) {
 	auto peer = Cli::PeerTarget{
 		.username = u"somechannel"_q,
@@ -1065,6 +1172,7 @@ void AppendCliUnitTests(not_null<Runner*> runner) {
 		std::vector<Row> errors;
 		std::vector<Row> filters;
 		std::vector<Row> batch;
+		std::vector<Row> jobStore;
 	};
 	// Leaked on purpose, the way the harness's other self-tests leak theirs:
 	// the stages outlive this call. The State holds only QStrings and PODs.
@@ -1129,6 +1237,10 @@ void AppendCliUnitTests(not_null<Runner*> runner) {
 		u"cli unit: batch job params round-trip"_q,
 		&AppendBatchParamRows,
 		&State::batch);
+	addPack(
+		u"cli unit: job store schema and CRUD"_q,
+		&AppendJobStoreRows,
+		&State::jobStore);
 }
 
 } // namespace Test

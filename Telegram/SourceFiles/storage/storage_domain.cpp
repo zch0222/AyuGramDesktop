@@ -213,7 +213,9 @@ Domain::StartModernResult Domain::startModern(
 }
 
 void Domain::writeAccounts() {
-	Expects(!_owner->accounts().empty());
+	if (_owner->accounts().empty()) {
+		return;
+	}
 
 	const auto path = BaseGlobalPath();
 	if (!QDir().exists(path)) {
