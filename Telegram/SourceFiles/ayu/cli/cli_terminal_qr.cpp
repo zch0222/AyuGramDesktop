@@ -9,6 +9,8 @@
 #include "ayu/cli/cli_console.h"
 #include "qr/qr_generate.h"
 
+#include <QtGui/QPainter>
+
 namespace Cli {
 namespace {
 
@@ -63,6 +65,26 @@ constexpr auto kPngPixel = 8;
 	return result;
 }
 
+[[nodiscard]] QImage BuildPng(const Qr::Data &data, int pixel) {
+	const auto side = (data.size + kQuietZone * 2) * pixel;
+	auto result = QImage(side, side, QImage::Format_ARGB32_Premultiplied);
+	result.fill(Qt::white);
+	auto p = QPainter(&result);
+	for (auto y = 0; y != data.size; ++y) {
+		for (auto x = 0; x != data.size; ++x) {
+			if (Dark(data, x, y)) {
+				p.fillRect(
+					(x + kQuietZone) * pixel,
+					(y + kQuietZone) * pixel,
+					pixel,
+					pixel,
+					Qt::black);
+			}
+		}
+	}
+	return result;
+}
+
 } // namespace
 
 bool RenderTerminalQr(
@@ -90,11 +112,7 @@ bool RenderTerminalQr(
 		if (pngPath.isEmpty()) {
 			return false;
 		}
-		const auto image = Qr::Generate(
-			data,
-			kPngPixel,
-			Qt::black,
-			Qt::white);
+		const auto image = BuildPng(data, kPngPixel);
 		return image.save(pngPath);
 	} break;
 	}
