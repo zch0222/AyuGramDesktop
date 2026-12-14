@@ -438,8 +438,10 @@ void Domain::removeRedundantAccounts() {
 
 	const auto was = _accounts.size();
 	for (auto i = _accounts.begin(); i != _accounts.end();) {
+		// CLI has no window to keep the account alive while logging in.
 		if (Core::App().separateWindowFor(not_null(i->account.get()))
-			|| i->account->sessionExists()) {
+			|| i->account->sessionExists()
+			|| (cCliMode() && _active.current() == i->account.get())) {
 			++i;
 			continue;
 		}
